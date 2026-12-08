@@ -93,6 +93,16 @@ price it with its date-stamped catalog.
 CORS origins are configurable through `CORS_ALLOWED_ORIGINS` (comma separated)
 and default to the deployed CloudCost UI plus local dev servers.
 
+## Deployment
+
+The API is a standard WSGI app and can run anywhere Python runs. A Render
+blueprint is included (`render.yaml`): connect the repo in Render, and it
+installs `requirements.txt`, runs migrations, and serves with gunicorn. With no
+`DATABASE_URL` set it uses SQLite; point it at PostgreSQL for durable data.
+Set `ALLOWED_HOSTS` and `CORS_ALLOWED_ORIGINS` for the public hostnames you use.
+
+Cloudflare Pages can host the CloudCost Architect UI but cannot run Django.
+
 ## Tests
 
 ```bash
