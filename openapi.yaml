@@ -1,0 +1,309 @@
+openapi: 3.0.3
+info:
+  title: Cloud Inventory API
+  version: 0.1.0
+  description: Small REST API to inventory cloud resources, filter them, export CSV
+    and capture AWS snapshots.
+paths:
+  /api-token-auth/:
+    post:
+      operationId: api_token_auth_create
+      tags:
+      - api-token-auth
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AuthToken'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AuthToken'
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthToken'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthToken'
+          description: ''
+  /api/resources/:
+    get:
+      operationId: api_resources_list
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      tags:
+      - api
+      security:
+      - tokenAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedResourceList'
+          description: ''
+  /api/resources/{id}/:
+    get:
+      operationId: api_resources_retrieve
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: integer
+        description: A unique integer value identifying this resource.
+        required: true
+      tags:
+      - api
+      security:
+      - tokenAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resource'
+          description: ''
+  /api/resources/cloudcost/:
+    get:
+      operationId: api_resources_cloudcost_retrieve
+      description: Export the latest capture of each resource in cost-core's input
+        shape.
+      tags:
+      - api
+      security:
+      - tokenAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CloudCostExport'
+          description: ''
+  /api/resources/export/:
+    get:
+      operationId: api_resources_export_retrieve
+      tags:
+      - api
+      security:
+      - tokenAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Resource'
+          description: ''
+  /api/snapshots/:
+    post:
+      operationId: api_snapshots_create
+      description: Capture the current AWS inventory for one region into the database.
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SnapshotRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/SnapshotRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/SnapshotRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SnapshotResponse'
+          description: ''
+components:
+  schemas:
+    AuthToken:
+      type: object
+      properties:
+        username:
+          type: string
+          writeOnly: true
+        password:
+          type: string
+          writeOnly: true
+        token:
+          type: string
+          readOnly: true
+      required:
+      - password
+      - token
+      - username
+    CloudCostExport:
+      type: object
+      properties:
+        generated_at:
+          type: string
+          format: date-time
+        hours_per_month:
+          type: integer
+        resources:
+          type: array
+          items:
+            $ref: '#/components/schemas/CloudCostResource'
+        unmapped:
+          type: array
+          items:
+            $ref: '#/components/schemas/CloudCostUnmapped'
+        notes:
+          type: array
+          items:
+            type: string
+      required:
+      - generated_at
+      - hours_per_month
+      - notes
+      - resources
+      - unmapped
+    CloudCostResource:
+      type: object
+      properties:
+        id:
+          type: string
+        sku:
+          type: string
+        region:
+          type: string
+        quantity:
+          type: integer
+        hours_per_month:
+          type: integer
+        utilization_bps:
+          type: integer
+      required:
+      - hours_per_month
+      - id
+      - quantity
+      - region
+      - sku
+      - utilization_bps
+    CloudCostUnmapped:
+      type: object
+      properties:
+        id:
+          type: integer
+        provider:
+          type: string
+        type:
+          type: string
+        region:
+          type: string
+        identifier:
+          type: string
+        reason:
+          type: string
+      required:
+      - id
+      - identifier
+      - provider
+      - reason
+      - region
+      - type
+    PaginatedResourceList:
+      type: object
+      required:
+      - count
+      - results
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type: string
+          nullable: true
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Resource'
+    ProviderEnum:
+      enum:
+      - aws
+      type: string
+      description: '* `aws` - aws'
+    Resource:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        provider:
+          type: string
+          readOnly: true
+        type:
+          type: string
+          readOnly: true
+        region:
+          type: string
+          readOnly: true
+        identifier:
+          type: string
+          readOnly: true
+        captured_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - captured_at
+      - id
+      - identifier
+      - provider
+      - region
+      - type
+    SnapshotRequest:
+      type: object
+      properties:
+        provider:
+          allOf:
+          - $ref: '#/components/schemas/ProviderEnum'
+          default: aws
+        region:
+          type: string
+          maxLength: 32
+      required:
+      - region
+    SnapshotResponse:
+      type: object
+      properties:
+        captured:
+          type: integer
+        region:
+          type: string
+      required:
+      - captured
+      - region
+  securitySchemes:
+    tokenAuth:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: Token-based authentication with required prefix "Token"
