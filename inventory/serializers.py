@@ -55,3 +55,7 @@ class DocumentResponseSerializer(serializers.Serializer):
     id = serializers.IntegerField()
     title = serializers.CharField()
     chunks = serializers.IntegerField()
+
+
+class ReindexResponseSerializer(serializers.Serializer):
+    chunks = serializers.IntegerField()

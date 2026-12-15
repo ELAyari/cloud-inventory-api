@@ -160,3 +160,29 @@ def test_ingest_rolls_back_when_embedding_fails(auth_client, monkeypatch):
     r = auth_client.post("/api/documents/", {"title": "X", "text": "some text"}, format="json")
     assert r.status_code == 502
     assert Document.objects.count() == 0 and Chunk.objects.count() == 0
+
+
+# --- Task 5: resource reindex endpoint ---
+
+
+@pytest.mark.django_db
+def test_reindex_is_idempotent(auth_client):
+    Resource.objects.create(provider="aws", type="s3:bucket", region="eu-west-1", identifier="b1")
+    r1 = auth_client.post("/api/reindex-resources/", {}, format="json")
+    r2 = auth_client.post("/api/reindex-resources/", {}, format="json")
+    assert r1.data["chunks"] == r2.data["chunks"] == 1
+    assert Chunk.objects.filter(source_type="resource").count() == 1
+
+
+@pytest.mark.django_db
+def test_reindex_requires_auth(api_client):
+    assert api_client.post("/api/reindex-resources/", {}, format="json").status_code == 401
+
+
+@pytest.mark.django_db
+def test_reindex_chunk_text_and_heading(auth_client):
+    Resource.objects.create(provider="aws", type="s3:bucket", region="eu-west-1", identifier="b1")
+    auth_client.post("/api/reindex-resources/", {}, format="json")
+    chunk = Chunk.objects.get(source_type="resource")
+    assert chunk.heading == "b1"
+    assert chunk.text.startswith("aws s3:bucket in eu-west-1: b1 (captured ")
