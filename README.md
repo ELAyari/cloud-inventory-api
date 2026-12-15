@@ -3,8 +3,9 @@
 [![CI](https://github.com/ELAyari/cloud-inventory-api/actions/workflows/ci.yml/badge.svg)](https://github.com/ELAyari/cloud-inventory-api/actions/workflows/ci.yml)
 
 Small Django REST API that inventories cloud resources, filters them by
-provider/type/region, exports them as CSV and captures AWS snapshots with
-boto3.
+provider/type/region, exports them as CSV, captures AWS snapshots with
+boto3, and answers questions over documents and resources with a small
+RAG layer (citations included).
 
 ## Architecture
 
@@ -15,6 +16,9 @@ flowchart LR
     api -->|POST /api/snapshots/| collector[boto3 collector]
     collector -->|describe_instances, list_buckets| aws[(AWS APIs)]
     collector -->|bulk_create resources| db
+    api -->|POST /api/documents/, /api/reindex-resources/| rag[RAG ingest + cosine retrieval]
+    api -->|POST /api/ask/| rag
+    rag -->|chunks + JSON embeddings| db
 ```
 
 Read endpoints are public. Write endpoints require a DRF token
@@ -44,6 +48,9 @@ docker compose up --build
 | GET | `/api/resources/export/` | public | CSV export of the filtered list |
 | GET | `/api/resources/cloudcost/` | public | Latest capture per resource as CloudCost Architect input JSON |
 | POST | `/api/snapshots/` | token | Capture AWS inventory for a region |
+| POST | `/api/documents/` | token | Ingest a text document as embedded chunks |
+| POST | `/api/reindex-resources/` | token | Rebuild resource chunks from the `Resource` table |
+| POST | `/api/ask/` | public | Ask a question; answer with ranked citations |
 | POST | `/api-token-auth/` | public | Exchange username/password for a token |
 | GET | `/api/schema/` | public | OpenAPI schema |
 | GET | `/api/docs/` | public | Swagger UI |
@@ -61,6 +68,45 @@ curl -s -X POST http://localhost:8000/api/snapshots/ \
 curl -s "http://localhost:8000/api/resources/?region=us-east-1"
 curl -s -o resources.csv "http://localhost:8000/api/resources/export/?type=ec2:instance"
 ```
+
+## RAG Q&A
+
+Documents and cloud resources are indexed as embedded text chunks.
+`POST /api/ask/` embeds the question, ranks chunks by cosine similarity,
+and answers with citations (`source_type`, `source_id`, `score`, snippet).
+
+```bash
+# Ingest a document (requires a token)
+curl -s -X POST http://localhost:8000/api/documents/ \
+  -H "Authorization: Token $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"title": "Runbook", "text": "Restart postgres, then check the WAL logs."}'
+
+# Index the current resources (requires a token)
+curl -s -X POST http://localhost:8000/api/reindex-resources/ \
+  -H "Authorization: Token $TOKEN" \
+  -H "Content-Type: application/json" -d '{}'
+
+# Ask (public, no token)
+curl -s -X POST http://localhost:8000/api/ask/ \
+  -H "Content-Type: application/json" \
+  -d '{"question": "How do I restart postgres?", "top_k": 5}'
+```
+
+Configuration (see `.env.example`): `EMBEDDING_PROVIDER=hash` (default) is a
+deterministic offline embedder — no API key needed. Set
+`EMBEDDING_PROVIDER=openai` with `EMBEDDING_BASE_URL`/`EMBEDDING_MODEL` for
+any OpenAI-compatible embeddings endpoint. Answers are extractive by
+default; set `LLM_BASE_URL`/`LLM_MODEL` to generate answers with a chat
+model over the retrieved sources (any provider failure falls back to the
+extractive answer). If the embedding provider is down during `/ask/`, the
+local hash embedder is used for ranking instead of failing the request.
+
+Honest limits: this is a small-corpus learning-grade RAG — vectors live in a
+JSON column and cosine runs in Python over every chunk. There is no vector
+database, no reranking, and no production scale claim. Its value is the
+engineering around it: a pluggable embedder interface, token-auth writes,
+deterministic tests with no network or keys, and citations on every answer.
 
 ## CloudCost Architect integration
 
@@ -122,6 +168,9 @@ against a PostgreSQL service container.
   region requested in the snapshot.
 - Only the `aws` provider is supported today; the `provider` field and the
   snapshot request schema leave room for more.
+- RAG chunks are derived data: resource chunks are rebuilt wholesale by
+  `POST /api/reindex-resources/`, and document chunks cascade-delete with
+  their `Document`.
 
 ## License
 

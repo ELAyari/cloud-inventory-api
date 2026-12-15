@@ -57,6 +57,10 @@ class DocumentResponseSerializer(serializers.Serializer):
     chunks = serializers.IntegerField()
 
 
+class ReindexRequestSerializer(serializers.Serializer):
+    """Empty body for reindex: it reads only the Resource table."""
+
+
 class ReindexResponseSerializer(serializers.Serializer):
     chunks = serializers.IntegerField()
 

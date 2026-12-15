@@ -14,6 +14,7 @@ from .serializers import (
     AskResponseSerializer,
     DocumentCreateSerializer,
     DocumentResponseSerializer,
+    ReindexRequestSerializer,
     ReindexResponseSerializer,
 )
 
@@ -73,6 +74,7 @@ class ReindexResourcesView(APIView):
     """Rebuild resource chunks from the Resource table (token-auth write)."""
 
     @extend_schema(
+        request=ReindexRequestSerializer,
         responses=ReindexResponseSerializer,
         methods=["POST"],
     )
