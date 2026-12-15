@@ -112,3 +112,10 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "0.1.0",
     "SERVE_INCLUDE_SCHEMA": False,
 }
+
+# RAG embeddings: "hash" (deterministic, offline) or "openai" (HTTP endpoint).
+EMBEDDING_PROVIDER = os.environ.get("EMBEDDING_PROVIDER", "hash")
+EMBEDDING_DIM = int(os.environ.get("EMBEDDING_DIM", "64"))
+EMBEDDING_BASE_URL = os.environ.get("EMBEDDING_BASE_URL", "")
+EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "")
+EMBEDDING_API_KEY = os.environ.get("EMBEDDING_API_KEY", "")
