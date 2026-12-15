@@ -1,10 +1,17 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 
 from inventory.embeddings import HashEmbedder, OpenAICompatibleEmbedder, get_embedder
+from inventory.retrieval import (
+    ScoredChunk,
+    chunk_text,
+    cosine_similarity,
+    extractive_answer,
+)
 
 
 def test_hash_embedder_is_deterministic_and_sized():
@@ -50,3 +57,45 @@ def test_openai_embedder_posts_and_reads_vectors(monkeypatch):
     assert emb.embed(["hello"]) == [[0.5, 0.5]]
     assert captured["url"].endswith("/embeddings")
     assert captured["body"] == {"model": "m1", "input": ["hello"]}
+
+
+# --- Task 2: retrieval pure functions ---
+
+
+def test_chunk_text_respects_limit_and_keeps_words_whole():
+    chunks = chunk_text("alpha beta gamma delta epsilon zeta", max_chars=12)
+    assert all(len(c) <= 12 for c in chunks)
+    assert chunks[0].startswith("alpha")
+
+
+def test_chunk_text_empty_returns_empty():
+    assert chunk_text("") == []
+    assert chunk_text("   \n  ") == []
+
+
+def test_chunk_text_hard_splits_overlong_word():
+    chunks = chunk_text("supercalifragilistic", max_chars=5)
+    assert all(len(c) <= 5 for c in chunks)
+    assert "".join(chunks) == "supercalifragilistic"
+
+
+def test_cosine_zero_vector_returns_zero():
+    assert cosine_similarity([0.0, 0.0], [1.0, 0.0]) == 0.0
+
+
+def test_cosine_identical_is_one():
+    assert cosine_similarity([1.0, 2.0], [2.0, 4.0]) == pytest.approx(1.0)
+
+
+def test_cosine_mismatched_lengths_return_zero():
+    assert cosine_similarity([1.0], [1.0, 2.0]) == 0.0
+
+
+def test_extractive_answer_empty_says_no_sources():
+    answer = extractive_answer("anything", [])
+    assert answer.startswith("No sources are indexed yet.")
+
+
+def test_extractive_answer_uses_top_chunk():
+    scored = [ScoredChunk(chunk=SimpleNamespace(text="restart postgres first"), score=0.9)]
+    assert "restart postgres first" in extractive_answer("how?", scored)
