@@ -44,3 +44,14 @@ class CloudCostExportSerializer(serializers.Serializer):
     resources = CloudCostResourceSerializer(many=True)
     unmapped = CloudCostUnmappedSerializer(many=True)
     notes = serializers.ListField(child=serializers.CharField())
+
+
+class DocumentCreateSerializer(serializers.Serializer):
+    title = serializers.CharField(max_length=255)
+    text = serializers.CharField()
+
+
+class DocumentResponseSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    title = serializers.CharField()
+    chunks = serializers.IntegerField()

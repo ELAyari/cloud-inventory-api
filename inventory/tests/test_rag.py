@@ -128,3 +128,35 @@ def test_resource_chunk_without_document():
         source_type="resource", source_id=resource.id, heading="b1", text="s3 b1", embedding=[]
     )
     assert chunk.document is None
+
+
+# --- Task 4: document ingest endpoint ---
+
+
+@pytest.mark.django_db
+def test_ingest_requires_auth(auth_client, api_client):
+    r = api_client.post("/api/documents/", {"title": "t", "text": "hello"}, format="json")
+    assert r.status_code == 401
+
+
+@pytest.mark.django_db
+def test_ingest_creates_chunks(auth_client):
+    r = auth_client.post(
+        "/api/documents/",
+        {"title": "Runbook", "text": "Restart postgres. Check logs."},
+        format="json",
+    )
+    assert r.status_code == 201
+    assert r.data["chunks"] >= 1
+    assert Chunk.objects.filter(source_type="document").exists()
+
+
+@pytest.mark.django_db
+def test_ingest_rolls_back_when_embedding_fails(auth_client, monkeypatch):
+    def boom(self, texts):
+        raise RuntimeError("provider down")
+
+    monkeypatch.setattr(HashEmbedder, "embed", boom)
+    r = auth_client.post("/api/documents/", {"title": "X", "text": "some text"}, format="json")
+    assert r.status_code == 502
+    assert Document.objects.count() == 0 and Chunk.objects.count() == 0
