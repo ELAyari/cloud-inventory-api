@@ -31,6 +31,76 @@ paths:
               schema:
                 $ref: '#/components/schemas/AuthToken'
           description: ''
+  /api/ask/:
+    post:
+      operationId: api_ask_create
+      description: Answer a question from indexed chunks, with citations (open read).
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AskRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/AskRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/AskRequest'
+        required: true
+      security:
+      - tokenAuth: []
+      - {}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AskResponse'
+          description: ''
+  /api/documents/:
+    post:
+      operationId: api_documents_create
+      description: Ingest a text document as embedded chunks (token-auth write).
+      tags:
+      - api
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DocumentCreate'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/DocumentCreate'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DocumentCreate'
+        required: true
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentResponse'
+          description: ''
+  /api/reindex-resources/:
+    post:
+      operationId: api_reindex_resources_create
+      description: Rebuild resource chunks from the Resource table (token-auth write).
+      tags:
+      - api
+      security:
+      - tokenAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReindexResponse'
+          description: ''
   /api/resources/:
     get:
       operationId: api_resources_list
@@ -136,6 +206,29 @@ paths:
           description: ''
 components:
   schemas:
+    AskRequest:
+      type: object
+      properties:
+        question:
+          type: string
+        top_k:
+          type: integer
+          minimum: 1
+          default: 5
+      required:
+      - question
+    AskResponse:
+      type: object
+      properties:
+        answer:
+          type: string
+        citations:
+          type: array
+          items:
+            $ref: '#/components/schemas/Citation'
+      required:
+      - answer
+      - citations
     AuthToken:
       type: object
       properties:
@@ -152,6 +245,26 @@ components:
       - password
       - token
       - username
+    Citation:
+      type: object
+      properties:
+        source_type:
+          type: string
+        source_id:
+          type: integer
+        heading:
+          type: string
+        snippet:
+          type: string
+        score:
+          type: number
+          format: double
+      required:
+      - heading
+      - score
+      - snippet
+      - source_id
+      - source_type
     CloudCostExport:
       type: object
       properties:
@@ -222,6 +335,30 @@ components:
       - reason
       - region
       - type
+    DocumentCreate:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 255
+        text:
+          type: string
+      required:
+      - text
+      - title
+    DocumentResponse:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        chunks:
+          type: integer
+      required:
+      - chunks
+      - id
+      - title
     PaginatedResourceList:
       type: object
       required:
@@ -250,6 +387,13 @@ components:
       - aws
       type: string
       description: '* `aws` - aws'
+    ReindexResponse:
+      type: object
+      properties:
+        chunks:
+          type: integer
+      required:
+      - chunks
     Resource:
       type: object
       properties:
