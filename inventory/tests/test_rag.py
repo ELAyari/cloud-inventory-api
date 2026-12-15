@@ -6,6 +6,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.test import override_settings
 
 from inventory.embeddings import HashEmbedder, OpenAICompatibleEmbedder, get_embedder
+from inventory.models import Chunk, Document, Resource
 from inventory.retrieval import (
     ScoredChunk,
     chunk_text,
@@ -99,3 +100,31 @@ def test_extractive_answer_empty_says_no_sources():
 def test_extractive_answer_uses_top_chunk():
     scored = [ScoredChunk(chunk=SimpleNamespace(text="restart postgres first"), score=0.9)]
     assert "restart postgres first" in extractive_answer("how?", scored)
+
+
+# --- Task 3: Document and Chunk models ---
+
+
+@pytest.mark.django_db
+def test_document_and_chunk_round_trip():
+    doc = Document.objects.create(title="Runbook", text="restart postgres first")
+    chunk = Chunk.objects.create(
+        source_type="document",
+        source_id=doc.id,
+        document=doc,
+        heading="Runbook",
+        text="restart postgres first",
+        embedding=[0.1, 0.2],
+    )
+    assert doc.chunks.get() == chunk
+
+
+@pytest.mark.django_db
+def test_resource_chunk_without_document():
+    resource = Resource.objects.create(
+        provider="aws", type="s3:bucket", region="eu-west-1", identifier="b1"
+    )
+    chunk = Chunk.objects.create(
+        source_type="resource", source_id=resource.id, heading="b1", text="s3 b1", embedding=[]
+    )
+    assert chunk.document is None
