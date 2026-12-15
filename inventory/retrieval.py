@@ -1,6 +1,10 @@
+import json
 import math
+import urllib.request
 from dataclasses import dataclass
 from typing import Any
+
+from django.conf import settings
 
 
 def chunk_text(text: str, max_chars: int = 800) -> list[str]:
@@ -64,3 +68,45 @@ def extractive_answer(question: str, scored: list[ScoredChunk]) -> str:
         return "No sources are indexed yet. Ingest a document or reindex resources first."
     top_text = scored[0].chunk.text.strip()[:300]
     return f"Based on {len(scored)} source(s): {top_text}"
+
+
+def try_llm_answer(question: str, scored: list[ScoredChunk]) -> str | None:
+    """Answer via an OpenAI-compatible chat endpoint, or None to fall back.
+
+    Returns None when the LLM is not configured, there are no sources, the
+    provider errors, or the reply shape is unexpected. Never raises.
+    """
+    base_url = getattr(settings, "LLM_BASE_URL", "")
+    model = getattr(settings, "LLM_MODEL", "")
+    if not base_url or not model or not scored:
+        return None
+    context = "\n\n".join(
+        f"[{s.chunk.source_type}:{s.chunk.source_id}] {s.chunk.text}" for s in scored
+    )
+    payload = {
+        "model": model,
+        "messages": [
+            {
+                "role": "system",
+                "content": "Answer using only the sources. Cite like [resource:1].",
+            },
+            {"role": "user", "content": f"Sources:\n{context}\n\nQuestion: {question}"},
+        ],
+    }
+    headers = {"Content-Type": "application/json"}
+    api_key = getattr(settings, "LLM_API_KEY", "")
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+    request = urllib.request.Request(
+        f"{base_url.rstrip('/')}/chat/completions",
+        data=json.dumps(payload).encode(),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            data = json.loads(response.read())
+        content = data["choices"][0]["message"]["content"].strip()
+    except Exception:
+        return None
+    return content or None

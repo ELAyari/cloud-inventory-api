@@ -119,3 +119,8 @@ EMBEDDING_DIM = int(os.environ.get("EMBEDDING_DIM", "64"))
 EMBEDDING_BASE_URL = os.environ.get("EMBEDDING_BASE_URL", "")
 EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "")
 EMBEDDING_API_KEY = os.environ.get("EMBEDDING_API_KEY", "")
+
+# Optional LLM for /ask/ answers; unset = extractive answers only.
+LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "")
+LLM_MODEL = os.environ.get("LLM_MODEL", "")
+LLM_API_KEY = os.environ.get("LLM_API_KEY", "")

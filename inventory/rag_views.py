@@ -1,14 +1,17 @@
 from django.db import transaction
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
+from rest_framework.permissions import AllowAny
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .embeddings import get_embedder
+from .embeddings import HashEmbedder, get_embedder
 from .models import Chunk, Document, Resource
-from .retrieval import chunk_text
+from .retrieval import chunk_text, extractive_answer, retrieve, try_llm_answer
 from .serializers import (
+    AskRequestSerializer,
+    AskResponseSerializer,
     DocumentCreateSerializer,
     DocumentResponseSerializer,
     ReindexResponseSerializer,
@@ -97,3 +100,38 @@ class ReindexResourcesView(APIView):
                 {"detail": "embedding provider failed"}, status=status.HTTP_502_BAD_GATEWAY
             )
         return Response(ReindexResponseSerializer({"chunks": len(texts)}).data)
+
+
+class AskView(APIView):
+    """Answer a question from indexed chunks, with citations (open read)."""
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(
+        request=AskRequestSerializer,
+        responses=AskResponseSerializer,
+        methods=["POST"],
+    )
+    def post(self, request: Request) -> Response:
+        serializer = AskRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        question = serializer.validated_data["question"]
+        top_k = min(serializer.validated_data["top_k"], 20)
+        try:
+            scored = retrieve(question, top_k=top_k)
+        except Exception:
+            # Embedding provider unavailable: local hash embedder still ranks
+            # the (hash-ingested) corpus instead of failing the read.
+            scored = retrieve(question, top_k=top_k, embedder=HashEmbedder())
+        answer = try_llm_answer(question, scored) or extractive_answer(question, scored)
+        citations = [
+            {
+                "source_type": s.chunk.source_type,
+                "source_id": s.chunk.source_id,
+                "heading": s.chunk.heading,
+                "snippet": s.chunk.text[:200],
+                "score": s.score,
+            }
+            for s in scored
+        ]
+        return Response(AskResponseSerializer({"answer": answer, "citations": citations}).data)

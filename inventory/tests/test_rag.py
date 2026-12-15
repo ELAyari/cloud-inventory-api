@@ -186,3 +186,119 @@ def test_reindex_chunk_text_and_heading(auth_client):
     chunk = Chunk.objects.get(source_type="resource")
     assert chunk.heading == "b1"
     assert chunk.text.startswith("aws s3:bucket in eu-west-1: b1 (captured ")
+
+
+# --- Task 6: ask endpoint with citations + optional LLM ---
+
+
+@pytest.mark.django_db
+def test_ask_returns_citations_in_score_order(api_client, auth_client):
+    auth_client.post(
+        "/api/documents/",
+        {"title": "DB", "text": "restart postgres then check wal logs"},
+        format="json",
+    )
+    r = api_client.post("/api/ask/", {"question": "how to restart postgres"}, format="json")
+    assert r.status_code == 200 and r.data["citations"]
+    scores = [c["score"] for c in r.data["citations"]]
+    assert scores == sorted(scores, reverse=True)
+
+
+@pytest.mark.django_db
+def test_ask_empty_corpus_is_200_with_no_citations(api_client):
+    r = api_client.post("/api/ask/", {"question": "anything"}, format="json")
+    assert r.status_code == 200 and r.data["citations"] == []
+    assert "No sources are indexed yet." in r.data["answer"]
+
+
+@pytest.mark.django_db
+def test_ask_blank_question_is_400(api_client):
+    r = api_client.post("/api/ask/", {"question": ""}, format="json")
+    assert r.status_code == 400
+
+
+@pytest.mark.django_db
+def test_ask_top_k_clamped_to_20(api_client):
+    Chunk.objects.bulk_create(
+        [
+            Chunk(
+                source_type="document",
+                source_id=i,
+                heading="h",
+                text=f"chunk {i}",
+                embedding=[1.0],
+            )
+            for i in range(25)
+        ]
+    )
+    r = api_client.post("/api/ask/", {"question": "chunk", "top_k": 100}, format="json")
+    assert r.status_code == 200
+    assert len(r.data["citations"]) == 20
+
+
+@pytest.mark.django_db
+def test_ask_llm_failure_falls_back_to_extractive(api_client, auth_client, monkeypatch, settings):
+    auth_client.post(
+        "/api/documents/",
+        {"title": "DB", "text": "restart postgres then check wal logs"},
+        format="json",
+    )
+    settings.LLM_BASE_URL = "http://llm.test/v1"
+    settings.LLM_MODEL = "m1"
+
+    def boom(req, timeout=None):
+        raise OSError("llm down")
+
+    monkeypatch.setattr("urllib.request.urlopen", boom)
+    r = api_client.post("/api/ask/", {"question": "restart postgres"}, format="json")
+    assert r.status_code == 200
+    assert r.data["answer"].startswith("Based on")
+    assert r.data["citations"]
+
+
+@pytest.mark.django_db
+def test_ask_uses_llm_when_configured(api_client, auth_client, monkeypatch, settings):
+    auth_client.post(
+        "/api/documents/",
+        {"title": "DB", "text": "restart postgres then check wal logs"},
+        format="json",
+    )
+    settings.LLM_BASE_URL = "http://llm.test/v1"
+    settings.LLM_MODEL = "m1"
+
+    class _Resp:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return json.dumps({"choices": [{"message": {"content": "LLM ANSWER"}}]}).encode()
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout=None: _Resp())
+    r = api_client.post("/api/ask/", {"question": "restart postgres"}, format="json")
+    assert r.status_code == 200
+    assert r.data["answer"] == "LLM ANSWER"
+
+
+@pytest.mark.django_db
+def test_ask_falls_back_to_hash_embedder_when_provider_down(
+    api_client, auth_client, monkeypatch, settings
+):
+    auth_client.post(
+        "/api/documents/",
+        {"title": "DB", "text": "restart postgres then check wal logs"},
+        format="json",
+    )
+    settings.EMBEDDING_PROVIDER = "openai"
+    settings.EMBEDDING_BASE_URL = "http://embed.test/v1"
+    settings.EMBEDDING_MODEL = "m1"
+
+    def boom(req, timeout=None):
+        raise OSError("embeddings down")
+
+    monkeypatch.setattr("urllib.request.urlopen", boom)
+    r = api_client.post("/api/ask/", {"question": "restart postgres"}, format="json")
+    assert r.status_code == 200
+    assert r.data["citations"]

@@ -59,3 +59,21 @@ class DocumentResponseSerializer(serializers.Serializer):
 
 class ReindexResponseSerializer(serializers.Serializer):
     chunks = serializers.IntegerField()
+
+
+class AskRequestSerializer(serializers.Serializer):
+    question = serializers.CharField()
+    top_k = serializers.IntegerField(default=5, min_value=1)
+
+
+class CitationSerializer(serializers.Serializer):
+    source_type = serializers.CharField()
+    source_id = serializers.IntegerField()
+    heading = serializers.CharField()
+    snippet = serializers.CharField()
+    score = serializers.FloatField()
+
+
+class AskResponseSerializer(serializers.Serializer):
+    answer = serializers.CharField()
+    citations = CitationSerializer(many=True)
